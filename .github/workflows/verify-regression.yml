@@ -1,0 +1,35 @@
+name: Regression tests
+on:
+  push:
+    branches: [test-join-concurrent-serializer-registrations]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=2a24b6fda64d6693b5cc7b7f213f60e8ca322b73 -- api_client_builder_test.go
+          if go test -race -count=5 -run '^TestItCreatesClientConcurrently$' . > /tmp/before.log 2>&1; then echo "Already passes on upstream"; exit 1; fi
+          tail -55 /tmp/before.log
+          grep -F -- 'WARNING: DATA RACE' /tmp/before.log
+          git restore --source=HEAD -- api_client_builder_test.go
+      - name: Test the change
+        run: |
+          go test -race -count=5 -run '^TestItCreatesClientConcurrently$' .
+      - name: Verify project
+        run: |
+          git diff --check 2a24b6fda64d6693b5cc7b7f213f60e8ca322b73 HEAD -- api_client_builder_test.go
+          go test ./...
+          go test -race ./...
+          go vet ./...
