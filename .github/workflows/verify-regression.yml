@@ -1,0 +1,36 @@
+name: Regression tests
+on:
+  push:
+    branches: [test-replace-stale-collection-query-value]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=2a24b6fda64d6693b5cc7b7f213f60e8ca322b73 -- request_information.go
+          if go test -run '^TestScalarReplacesCollectionQueryParameter$' . > /tmp/before.log 2>&1; then echo "Already passes on upstream"; exit 1; fi
+          tail -55 /tmp/before.log
+          grep -F -- '--- FAIL: TestScalarReplacesCollectionQueryParameter' /tmp/before.log
+          git restore --source=HEAD -- request_information.go
+      - name: Test the change
+        run: |
+          go test -run '^TestScalarReplacesCollectionQueryParameter$' .
+      - name: Verify project
+        run: |
+          git diff --check 2a24b6fda64d6693b5cc7b7f213f60e8ca322b73 HEAD -- request_information.go request_information_test.go
+          gofmt -d request_information{,_test}.go
+          go test ./...
+          go test -race ./...
+          go vet ./...
