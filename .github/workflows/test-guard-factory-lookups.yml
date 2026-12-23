@@ -1,0 +1,38 @@
+name: Verify registry lookup during registration
+on:
+  push:
+    branches: [test-guard-factory-lookups]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - name: Reproduce unsynchronized reads on main
+        run: |
+          git restore --source=HEAD^ -- serialization/{parse_node,serialization_writer}_factory_registry.go
+          if go test -race ./serialization -run '^TestFactoryLookupDuringRegistration$' -count=5 >/tmp/before 2>&1; then exit 1; fi
+          head -100 /tmp/before
+          grep -E 'DATA RACE|concurrent map read and map write' /tmp/before
+          git restore --source=HEAD -- serialization/{parse_node,serialization_writer}_factory_registry.go
+      - name: Exercise concurrent registration and content type fallbacks
+        run: |
+          git diff --check HEAD^ HEAD
+          test -z "$(gofmt -l serialization/{parse_node,serialization_writer}_factory_registry.go serialization/parse_node_factory_registry_test.go)"
+          go test -race -count=100 -run 'TestFactory(LookupDuringRegistration|RegistryContentTypeTolerance)' ./serialization
+      - name: Complete unit suite and vet
+        run: |
+          go test ./...
+          go vet ./...
+      - name: Race suite excluding separate existing test race in PR 349
+        run: go test -race -skip '^TestItCreatesClientConcurrently$' ./...
+      - name: Unfiltered race suite
+        run: go test -race ./...
